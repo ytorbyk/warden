@@ -27,32 +27,44 @@ eval "$(
     ' | grep "^MYSQL_"
 )"
 
+## determine the client commands to use based on the database distribution
+case "${MYSQL_DISTRIBUTION}" in
+    mariadb)
+        clientCmd="mariadb"
+        dumpCmd="mariadb-dump"
+        ;;
+    *)
+        clientCmd="mysql"
+        dumpCmd="mysqldump"
+        ;;
+esac
+
 ## sub-command execution
 case "${WARDEN_PARAMS[0]}" in
     connect)
         "$WARDEN_BIN" env exec db \
-            mysql -uroot -p"${MYSQL_ROOT_PASSWORD}" --database="${WARDEN_PARAMS[1]:-${MYSQL_DATABASE}}" "$@"
+            "${clientCmd}" -uroot -p"${MYSQL_ROOT_PASSWORD}" --database="${WARDEN_PARAMS[1]:-${MYSQL_DATABASE}}" "$@"
         ;;
     create)
         "$WARDEN_BIN" env exec db \
-            mysql -uroot -p"${MYSQL_ROOT_PASSWORD}" -e "CREATE DATABASE IF NOT EXISTS \`${WARDEN_PARAMS[1]:-${MYSQL_DATABASE}}\`" "$@" \
+            "${clientCmd}" -uroot -p"${MYSQL_ROOT_PASSWORD}" -e "CREATE DATABASE IF NOT EXISTS \`${WARDEN_PARAMS[1]:-${MYSQL_DATABASE}}\`" "$@" \
             && echo "'${WARDEN_PARAMS[1]:-${MYSQL_DATABASE}}' DB created if it did not exist"
         ;;
     drop)
         "$WARDEN_BIN" env exec -T db \
-            mysql -uroot -p"${MYSQL_ROOT_PASSWORD}" -e "DROP DATABASE IF EXISTS \`${WARDEN_PARAMS[1]:-${MYSQL_DATABASE}}\`" "$@" \
+            "${clientCmd}" -uroot -p"${MYSQL_ROOT_PASSWORD}" -e "DROP DATABASE IF EXISTS \`${WARDEN_PARAMS[1]:-${MYSQL_DATABASE}}\`" "$@" \
             && echo "'${WARDEN_PARAMS[1]:-${MYSQL_DATABASE}}' DB dropped if it existed"
         ;;
     cleanup)
         "$WARDEN_BIN" env exec -T db \
-            mysql -uroot -p"${MYSQL_ROOT_PASSWORD}" -e "DROP DATABASE IF EXISTS \`${WARDEN_PARAMS[1]:-${MYSQL_DATABASE}}\`" \
+            "${clientCmd}" -uroot -p"${MYSQL_ROOT_PASSWORD}" -e "DROP DATABASE IF EXISTS \`${WARDEN_PARAMS[1]:-${MYSQL_DATABASE}}\`" \
         && "$WARDEN_BIN" env exec db \
-           mysql -uroot -p"${MYSQL_ROOT_PASSWORD}" -e "CREATE DATABASE IF NOT EXISTS \`${WARDEN_PARAMS[1]:-${MYSQL_DATABASE}}\`" \
+           "${clientCmd}" -uroot -p"${MYSQL_ROOT_PASSWORD}" -e "CREATE DATABASE IF NOT EXISTS \`${WARDEN_PARAMS[1]:-${MYSQL_DATABASE}}\`" \
         && echo "'${WARDEN_PARAMS[1]:-${MYSQL_DATABASE}}' DB was re-created"
         ;;
     import)
         "$WARDEN_BIN" env exec -T db \
-            mysql -uroot -p"${MYSQL_ROOT_PASSWORD}" --database="${WARDEN_PARAMS[1]:-${MYSQL_DATABASE}}" "$@"
+            "${clientCmd}" -uroot -p"${MYSQL_ROOT_PASSWORD}" --database="${WARDEN_PARAMS[1]:-${MYSQL_DATABASE}}" "$@"
         ;;
     restore)
         pv ${WARDEN_PARAMS[1]} \
@@ -64,15 +76,15 @@ case "${WARDEN_PARAMS[0]}" in
             | LC_ALL=C sed -E 's/ROW_FORMAT=FIXED//g' \
             | LC_ALL=C sed -E '/\@\@(GLOBAL\.GTID_PURGED|SESSION\.SQL_LOG_BIN)/d' \
             | "$WARDEN_BIN" env exec -T db \
-            mysql -uroot -p"${MYSQL_ROOT_PASSWORD}" --database="${WARDEN_PARAMS[2]:-${MYSQL_DATABASE}}" "$@"
+            "${clientCmd}" -uroot -p"${MYSQL_ROOT_PASSWORD}" --database="${WARDEN_PARAMS[2]:-${MYSQL_DATABASE}}" "$@"
         ;;
     dump)
         "$WARDEN_BIN" env exec -T db \
-            mysqldump -uroot -p"${MYSQL_ROOT_PASSWORD}" "${WARDEN_PARAMS[1]:-${MYSQL_DATABASE}}" "$@"
+            "${dumpCmd}" -uroot -p"${MYSQL_ROOT_PASSWORD}" "${WARDEN_PARAMS[1]:-${MYSQL_DATABASE}}" "$@"
         ;;
     backup)
         "$WARDEN_BIN" env exec -T db \
-            mysqldump -uroot -p"${MYSQL_ROOT_PASSWORD}" "${WARDEN_PARAMS[2]:-${MYSQL_DATABASE}}" \
+            "${dumpCmd}" -uroot -p"${MYSQL_ROOT_PASSWORD}" "${WARDEN_PARAMS[2]:-${MYSQL_DATABASE}}" \
             --single-transaction --quick --add-drop-table --routines=true \
             | LC_ALL=C sed -E 's/DEFINER[ ]*=[ ]*[^*]*\*/\*/g' \
             | LC_ALL=C sed -E 's/DEFINER[ ]*=[ ]*[^*]*PROCEDURE/PROCEDURE/g' \
@@ -93,7 +105,7 @@ case "${WARDEN_PARAMS[0]}" in
             fi
 
             "$WARDEN_BIN" env exec -T db \
-            ${upgradeCmd} -p"${MYSQL_ROOT_PASSWORD}"
+            "${upgradeCmd}" -p"${MYSQL_ROOT_PASSWORD}"
         ;;
     *)
         fatal "The command \"${WARDEN_PARAMS[0]}\" does not exist. Please use --help for usage."
